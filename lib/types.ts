@@ -1,3 +1,5 @@
+import type { ExerciseSpec } from './exercise';
+
 export type AttachmentKind = 'image' | 'pdf';
 
 export interface Attachment {
@@ -26,6 +28,8 @@ export interface Message {
   /** Teacher who validated this correction; cleared when the text is edited again. */
   validatedBy?: string;
   validatedAt?: number;
+  /** Remarks of the automatic check on a created exercise. For the teacher only: never exported. */
+  notice?: string;
 }
 
 export interface Conversation {
@@ -34,4 +38,6 @@ export interface Conversation {
   createdAt: number;
   updatedAt: number;
   messages: Message[];
+  /** Set when the conversation creates an exercise instead of correcting one. */
+  exercise?: ExerciseSpec;
 }

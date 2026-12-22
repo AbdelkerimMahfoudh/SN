@@ -4,8 +4,8 @@ import { dirname } from 'node:path';
 /** One line per model call, kept in SN's data volume so it survives restarts and model switches. Metadata only. */
 export interface UsageRecord {
   ts: string;
-  /** "app" for teachers' requests, "compare" for the comparison tool. */
-  source: 'app' | 'compare';
+  /** "app" for corrections, "exercice" for each call of an exercise creation, "compare" for the comparison tool. */
+  source: 'app' | 'compare' | 'exercice';
   provider: string;
   model?: string;
   inTok?: number;

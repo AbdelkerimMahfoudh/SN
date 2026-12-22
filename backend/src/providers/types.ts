@@ -10,6 +10,8 @@ export interface CorrectionInput {
   prompt: string;
   history: { role: 'enseignant' | 'correction'; text: string }[];
   files: InputFile[];
+  /** What the call is for; only the mock looks at it. Default: a correction. */
+  task?: 'correction' | 'exercice' | 'controle';
 }
 
 export interface CorrectionOutput {

@@ -7,6 +7,9 @@ import { createRateLimiter } from './rateLimit.js';
 import { SYSTEM_PROMPT, splitTitle } from './prompt.js';
 import { costUsd, type Budget } from './budget.js';
 import { appendUsage } from './usage.js';
+import { publicCatalogue } from './exercise/catalogue.js';
+import { parseSpec, type ExerciseSpec } from './exercise/spec.js';
+import { createExercise } from './exercise/create.js';
 
 const PROVIDER_TIMEOUT_MS = 300_000;
 /** Finished answers wait this long for the app to collect them. */
@@ -43,6 +46,12 @@ export function createApp(config: Config, provider: CorrectionProvider, budget: 
 
   app.get('/health', (c) => c.json({ ok: true, provider: provider.id }));
 
+  // Chapters and parts for the "Créer un exercice" form.
+  app.get('/v1/catalogue', (c) => {
+    if (!keyMatches(c.req.header('x-sn-app-key') ?? '', config.appKeys)) return err(c, 401, 'Application non autorisée.');
+    return c.json(publicCatalogue());
+  });
+
   app.post('/v1/corrections', async (c) => {
     const started = Date.now();
 
@@ -66,7 +75,7 @@ export function createApp(config: Config, provider: CorrectionProvider, budget: 
       return err(c, 400, 'Requête invalide.');
     }
 
-    let payload: { prompt?: unknown; history?: unknown };
+    let payload: { prompt?: unknown; history?: unknown; exercise?: unknown };
     try {
       payload = JSON.parse(String(form.get('payload') ?? '{}'));
     } catch {
@@ -78,8 +87,15 @@ export function createApp(config: Config, provider: CorrectionProvider, budget: 
           .filter((h): h is { role: 'enseignant' | 'correction'; text: string } =>
             !!h && (h.role === 'enseignant' || h.role === 'correction') && typeof h.text === 'string')
           .slice(-20)
-          .map((h) => ({ role: h.role, text: h.text.slice(0, 20_000) }))
+          // Exercises carry drawings, shortened later when their numbers are restored.
+          .map((h) => ({ role: h.role, text: h.text.slice(0, payload.exercise ? 120_000 : 20_000) }))
       : [];
+    let exercise: ExerciseSpec | undefined;
+    if (payload.exercise) {
+      const spec = parseSpec(payload.exercise);
+      if (typeof spec === 'string') return err(c, 400, spec);
+      exercise = spec;
+    }
 
     const entries = form.getAll('files').filter((f): f is File => typeof f !== 'string');
     if (entries.length > config.maxFiles) return err(c, 413, `Maximum ${config.maxFiles} pièces jointes.`);
@@ -91,10 +107,11 @@ export function createApp(config: Config, provider: CorrectionProvider, budget: 
       if (!mime) return err(c, 415, `« ${f.name} » n’est ni une image ni un PDF.`);
       files.push({ name: f.name.slice(0, 120), mime, data });
     }
-    if (!prompt.trim() && files.length === 0) return err(c, 400, 'Message vide.');
+    if (!exercise && !prompt.trim() && files.length === 0) return err(c, 400, 'Message vide.');
 
     // 4. Monthly spending cap (real models only): hold the worst case now, settle the real cost after.
-    const hold = provider.isMock ? 0 : config.requestReserveUsd;
+    // An exercise takes up to three calls.
+    const hold = provider.isMock ? 0 : config.requestReserveUsd * (exercise ? 1.5 : 1);
     if (hold && !budget.reserve(hold)) {
       console.warn(JSON.stringify({ ev: 'budget_exhausted', ...budget.status() }));
       return err(c, 503, 'Le budget mensuel des corrections est atteint. Le service reprendra le 1er du mois prochain.');
@@ -112,6 +129,15 @@ export function createApp(config: Config, provider: CorrectionProvider, budget: 
         return { error, status };
       };
       try {
+        if (exercise) {
+          const out = await createExercise(provider, exercise, prompt, history, ctrl.signal, (k) => {
+            const usd = Number.isFinite(k.usd) ? k.usd : config.requestReserveUsd / 2;
+            spent += usd;
+            appendUsage(config.usageFile, { ts: new Date().toISOString(), source: 'exercice', provider: provider.id, model: k.usage?.model, inTok: k.usage?.inputTokens, outTok: k.usage?.outputTokens, usd, ms: k.ms, files: 0, ok: !k.error, ...(k.error ? { error: k.error.slice(0, 200) } : {}) });
+            console.log(JSON.stringify({ ev: 'exercise_call', step: k.step, provider: provider.id, ms: k.ms, inTok: k.usage?.inputTokens, outTok: k.usage?.outputTokens, usd, error: k.error }));
+          });
+          return { ...out, isMock: provider.isMock };
+        }
         const out = await provider.correct({ system: SYSTEM_PROMPT, prompt, history, files }, ctrl.signal);
         spent = out.usage ? costUsd(out.usage) : 0;
         const { text, title } = out.title ? out : splitTitle(out.text);
@@ -120,6 +146,11 @@ export function createApp(config: Config, provider: CorrectionProvider, budget: 
         console.log(JSON.stringify({ ev: 'correction', provider: provider.id, files: files.length, bytes: files.reduce((n, f) => n + f.data.length, 0), ms: Date.now() - started, model: out.usage?.model, inTok: out.usage?.inputTokens, outTok: out.usage?.outputTokens, usd: spent, ...(hold ? { monthUsd: budget.status().spentUsd + spent } : {}) }));
         return { text, title: out.title ?? title, isMock: provider.isMock };
       } catch (e) {
+        if (exercise) {
+          // Its calls are already logged and counted one by one.
+          console.error(JSON.stringify({ ev: 'exercise_error', provider: provider.id, ms: Date.now() - started, error: e instanceof Error ? e.message : String(e) }));
+          return ctrl.signal.aborted ? fail(504, 'La création a pris trop de temps. Réessayez.') : fail(502, 'L’exercice n’a pas pu être créé. Réessayez.');
+        }
         // A failed call may still have been billed (a timeout mid-answer, a refusal): count the whole hold, to stay safe.
         const u = (e as { usage?: import('./budget.js').Usage }).usage;
         spent = u ? costUsd(u) : hold;

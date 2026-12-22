@@ -1,6 +1,7 @@
 import type { CorrectionRequest, CorrectionResult, CorrectionService } from './types';
 import { File } from 'expo-file-system';
 import { getDeviceId } from '../device';
+import type { Catalogue } from '../exercise';
 
 /** Upload limit: sending the pages, before the server hands back a ticket. */
 const UPLOAD_TIMEOUT_MS = 120_000;
@@ -8,7 +9,9 @@ const UPLOAD_TIMEOUT_MS = 120_000;
 const TOTAL_WAIT_MS = 330_000;
 const POLL_EVERY_MS = 3_000;
 
-type Body = { job?: string; pending?: boolean; text?: string; title?: string; isMock?: boolean; error?: string };
+type Body = { job?: string; pending?: boolean; text?: string; title?: string; isMock?: boolean; notice?: string; scenario?: string; error?: string };
+
+const toResult = (b: Body): CorrectionResult => ({ text: b.text!, title: b.title, isMock: b.isMock ?? false, notice: b.notice, scenario: b.scenario });
 
 const sleep = (ms: number, signal?: AbortSignal) =>
   new Promise<void>((ok, ko) => {
@@ -26,9 +29,25 @@ const sleep = (ms: number, signal?: AbortSignal) =>
  */
 export function createHttpCorrectionService(baseUrl: string, appKey: string): CorrectionService {
   return {
+    async getCatalogue() {
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 20_000);
+      try {
+        const res = await fetch(`${baseUrl}/v1/catalogue`, { signal: ctrl.signal, headers: { 'x-sn-app-key': appKey, 'x-sn-device': await getDeviceId(), accept: 'application/json' } });
+        const data = (await res.json().catch(() => ({}))) as Partial<Catalogue> & { error?: string };
+        if (!res.ok || !data.chapitres) throw new Error(data.error ?? `Erreur serveur (${res.status})`);
+        return { chapitres: data.chapitres };
+      } catch (e) {
+        if (ctrl.signal.aborted) throw new Error('Le serveur SN ne répond pas. Vérifiez la connexion.');
+        throw e;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+
     async requestCorrection(req: CorrectionRequest, signal?: AbortSignal): Promise<CorrectionResult> {
       const form = new FormData();
-      form.append('payload', JSON.stringify({ conversationId: req.conversationId, prompt: req.prompt, history: req.history }));
+      form.append('payload', JSON.stringify({ conversationId: req.conversationId, prompt: req.prompt, history: req.history, exercise: req.exercise }));
       for (const a of req.attachments) {
         // Expo's fetch reads the file itself from an expo-file-system File (React Native's { uri, name, type }
         // descriptor is not supported there). The server identifies the type from the content, not the name.
@@ -55,7 +74,7 @@ export function createHttpCorrectionService(baseUrl: string, appKey: string): Co
       } finally {
         clearTimeout(timer);
       }
-      if (first.text) return { text: first.text, title: first.title, isMock: first.isMock ?? false };
+      if (first.text) return toResult(first);
       if (!first.job) throw new Error(first.error ?? `Erreur serveur (${status})`);
 
       // 2. Ask until the correction is ready. A failed check (network blip) is simply retried.
@@ -74,7 +93,7 @@ export function createHttpCorrectionService(baseUrl: string, appKey: string): Co
         }
         misses = 0;
         if (data.pending) continue;
-        if (res.ok && data.text) return { text: data.text, title: data.title, isMock: data.isMock ?? false };
+        if (res.ok && data.text) return toResult(data);
         throw new Error(data.error ?? `Erreur serveur (${res.status})`);
       }
       throw new Error('Le serveur a mis trop de temps à répondre.');

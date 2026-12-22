@@ -13,7 +13,8 @@ export default function RootLayout() {
         <Stack.Screen name="camera" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
         <Stack.Screen name="scan-preview" options={{ title: 'Aperçu', presentation: 'fullScreenModal', headerBackTitle: 'Retour' }} />
         <Stack.Screen name="viewer" options={{ title: 'Pièce jointe', presentation: 'fullScreenModal', headerBackTitle: 'Fermer' }} />
-        <Stack.Screen name="modifier" options={{ title: 'Modifier la correction', presentation: 'modal' }} />
+        <Stack.Screen name="exercice" options={{ title: 'Créer un exercice', presentation: 'modal' }} />
+        <Stack.Screen name="modifier" options={{ title: 'Modifier', presentation: 'modal' }} />
       </Stack>
     </GestureHandlerRootView>
   );

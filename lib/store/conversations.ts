@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import { appStorage } from './storage';
 import type { Conversation, Message } from '../types';
+import type { ExerciseSpec } from '../exercise';
 import { newId } from '../id';
 import { deleteAllAttachments } from '../files';
 
@@ -10,6 +11,9 @@ interface ConversationsState {
   /** Conversation shown in the Chat tab; null = new, empty exercise. */
   activeId: string | null;
   setActive: (id: string | null) => void;
+  /** New empty conversation; with `exercise`, one that creates an exercise. Returns its id. */
+  create: (title: string, exercise?: ExerciseSpec) => string;
+  setExercise: (conversationId: string, exercise: ExerciseSpec) => void;
   /** Creates a conversation if needed and appends the message. Returns the conversation id. */
   addMessage: (conversationId: string | null, message: Message, title?: string) => string;
   updateMessage: (conversationId: string, messageId: string, patch: Partial<Message>) => void;
@@ -23,6 +27,17 @@ export const useConversations = create<ConversationsState>()(
       conversations: {},
       activeId: null,
       setActive: (activeId) => set({ activeId }),
+      create: (title, exercise) => {
+        const id = newId();
+        const now = Date.now();
+        set((s) => ({ conversations: { ...s.conversations, [id]: { id, title, createdAt: now, updatedAt: now, messages: [], exercise } } }));
+        return id;
+      },
+      setExercise: (conversationId, exercise) =>
+        set((s) => {
+          const conv = s.conversations[conversationId];
+          return conv ? { conversations: { ...s.conversations, [conversationId]: { ...conv, exercise } } } : s;
+        }),
       addMessage: (conversationId, message, title) => {
         const id = conversationId ?? newId();
         set((s) => {
@@ -80,5 +95,5 @@ export function conversationPreview(conv: Conversation): string {
     const n = conv.messages.reduce((acc, m) => acc + m.attachments.length, 0);
     return n > 0 ? `${n} pièce${n > 1 ? 's' : ''} jointe${n > 1 ? 's' : ''}` : '';
   }
-  return last.text.replace(/[#*_>`-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+  return last.text.replace(/```svg[\s\S]*?```/g, '').replace(/[#*_>`-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
 }

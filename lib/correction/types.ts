@@ -1,4 +1,5 @@
 import type { Attachment, Message } from '../types';
+import type { Catalogue, ExerciseSpec } from '../exercise';
 
 export interface CorrectionRequest {
   conversationId: string;
@@ -7,6 +8,8 @@ export interface CorrectionRequest {
   attachments: Attachment[];
   /** Earlier turns, oldest first, for follow-up requests. */
   history: Pick<Message, 'role' | 'text'>[];
+  /** Creates an exercise (empty prompt) or discusses the one just created, instead of correcting. */
+  exercise?: ExerciseSpec;
 }
 
 export interface CorrectionResult {
@@ -16,6 +19,9 @@ export interface CorrectionResult {
   title?: string;
   /** Must be true for anything not produced by a real model. */
   isMock: boolean;
+  /** Created exercises: remarks for the teacher, and the situation used. */
+  notice?: string;
+  scenario?: string;
 }
 
 /**
@@ -24,4 +30,6 @@ export interface CorrectionResult {
  */
 export interface CorrectionService {
   requestCorrection(req: CorrectionRequest, signal?: AbortSignal): Promise<CorrectionResult>;
+  /** Chapters and parts an exercise can be created from. */
+  getCatalogue(): Promise<Catalogue>;
 }

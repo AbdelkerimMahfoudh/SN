@@ -4,7 +4,9 @@ import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useTheme } from '@/lib/theme';
-import { exportCorrectionPdf } from '@/lib/pdf';
+import { ask } from '@/lib/ask';
+import { splitExercise } from '@/lib/exercise';
+import { exportCorrectionPdf, exportEnoncePdf } from '@/lib/pdf';
 import { dayLabel, timeLabel } from '@/lib/dates';
 import { useConversations } from '@/lib/store/conversations';
 import { useSettings } from '@/lib/store/settings';
@@ -13,7 +15,7 @@ import type { Message } from '@/lib/types';
 import { AttachmentThumb } from './AttachmentThumb';
 import { CorrectionText } from './CorrectionText';
 
-export function MessageBubble({ m, conversationId, title }: { m: Message; conversationId: string; title: string }) {
+export function MessageBubble({ m, conversationId, title, exercise = false, busy = false }: { m: Message; conversationId: string; title: string; /** The conversation creates an exercise. */ exercise?: boolean; busy?: boolean }) {
   const { c, fs } = useTheme();
   const [copied, setCopied] = useState(false);
   const updateMessage = useConversations((s) => s.updateMessage);
@@ -47,6 +49,11 @@ export function MessageBubble({ m, conversationId, title }: { m: Message; conver
   );
 
   const validated = !!m.validatedBy;
+  // In an exercise conversation, an answer is either a whole exercise or a plain reply to a question.
+  const parts = exercise && m.status === 'ok' ? splitExercise(m.text) : null;
+  const heading = exercise && !parts ? (m.status === 'ok' ? 'Réponse' : 'Exercice') : `${parts ? 'Exercice' : 'Corrigé'} ${validated ? 'validé' : 'proposé'}`;
+  const stamp = m.validatedBy ? { by: m.validatedBy, at: m.validatedAt! } : undefined;
+  const share = (p: Promise<void>) => void p.catch((e) => Alert.alert('Export impossible', String(e?.message ?? e)));
 
   const validate = (name: string) => updateMessage(conversationId, m.id, { validatedBy: name, validatedAt: Date.now() });
   const askName = (then: (n: string) => void) =>
@@ -56,6 +63,12 @@ export function MessageBubble({ m, conversationId, title }: { m: Message; conver
     ], 'plain-text');
   const onValidate = () => {
     const go = (name: string) => {
+      if (parts) {
+        return Alert.alert('Valider cet exercice ?', `Avez-vous relu l’énoncé, les documents et le corrigé${m.notice ? ', en particulier les points signalés par le contrôle automatique' : ''} ?`, [
+          { text: 'Pas encore', style: 'cancel' },
+          { text: 'Oui, valider', onPress: () => validate(name) },
+        ]);
+      }
       const n = countUncertain(m.text);
       if (n === 0) return validate(name);
       Alert.alert('Points à vérifier', `${n} ligne${n > 1 ? 's sont marquées' : ' est marquée'} en orange : le modèle n’était pas sûr de sa lecture. Les avez-vous contrôlées sur l’original ?`, [
@@ -66,7 +79,7 @@ export function MessageBubble({ m, conversationId, title }: { m: Message; conver
     if (teacherName) go(teacherName); else askName(go);
   };
   const onUnvalidate = () =>
-    Alert.alert('Retirer la validation ?', 'Le corrigé redeviendra une proposition à vérifier.', [
+    Alert.alert('Retirer la validation ?', `${parts ? 'L’exercice' : 'Le corrigé'} redeviendra une proposition à vérifier.`, [
       { text: 'Annuler', style: 'cancel' },
       { text: 'Retirer', style: 'destructive', onPress: () => updateMessage(conversationId, m.id, { validatedBy: undefined, validatedAt: undefined }) },
     ]);
@@ -75,7 +88,7 @@ export function MessageBubble({ m, conversationId, title }: { m: Message; conver
     <View style={{ backgroundColor: c.accentSoft, borderRadius: 16, padding: 12, gap: 10 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <MaterialCommunityIcons name={validated ? 'check-decagram' : 'robot-outline'} size={26} color={validated ? c.accentText : c.text} />
-        <Text style={{ color: c.text, fontWeight: '800', fontSize: fs(18), flex: 1 }}>{validated ? 'Corrigé validé' : 'Corrigé proposé'}</Text>
+        <Text style={{ color: c.text, fontWeight: '800', fontSize: fs(18), flex: 1 }}>{heading}</Text>
         {m.isMock && (
           <View style={{ backgroundColor: c.warningBg, borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
             <Text style={{ color: c.warningText, fontSize: fs(11), fontWeight: '700' }}>MAQUETTE</Text>
@@ -85,19 +98,27 @@ export function MessageBubble({ m, conversationId, title }: { m: Message; conver
       {m.status === 'en_attente' ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
           <ActivityIndicator color={c.accent} />
-          <Text style={{ color: c.muted, fontSize: fs(15) }}>Correction en cours…</Text>
+          <Text style={{ color: c.muted, fontSize: fs(15) }}>{exercise ? 'Rédaction et contrôle en cours (1 à 4 minutes)…' : 'Correction en cours…'}</Text>
         </View>
       ) : m.status === 'erreur' ? (
         <View style={{ gap: 4 }}>
-          <Text style={{ color: c.danger, fontSize: fs(15) }}>La correction n’a pas pu être générée. Renvoyez votre message.</Text>
+          <Text style={{ color: c.danger, fontSize: fs(15) }}>{exercise ? 'La demande n’a pas abouti.' : 'La correction n’a pas pu être générée. Renvoyez votre message.'}</Text>
           {!!m.text && <Text style={{ color: c.muted, fontSize: fs(13) }}>Détail : {m.text}</Text>}
+          {exercise && !busy && <View style={{ flexDirection: 'row', marginTop: 6 }}><Action icon="refresh" label="Créer un nouvel exercice" onPress={() => void ask(conversationId, { text: 'Nouvel essai', fresh: true })} /></View>}
         </View>
       ) : (
-        <CorrectionText text={m.text} />
+        <>
+          {!!m.notice && !validated && (
+            <View style={{ backgroundColor: c.warningBg, borderLeftWidth: 4, borderLeftColor: '#E8930C', borderRadius: 8, padding: 10 }}>
+              <Text style={{ color: c.warningText, fontSize: fs(14), lineHeight: fs(20) }}>{m.notice}</Text>
+            </View>
+          )}
+          <CorrectionText text={m.text} />
+        </>
       )}
       {m.status === 'ok' && (
         <>
-          {validated ? (
+          {exercise && !parts ? null : validated ? (
             <Pressable onLongPress={onUnvalidate} accessibilityHint="Appui long pour retirer la validation"
               style={{ flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: c.surface, borderWidth: 1, borderColor: c.accent, borderRadius: 10, padding: 10 }}>
               <Ionicons name="shield-checkmark" size={20} color={c.accentText} />
@@ -107,7 +128,7 @@ export function MessageBubble({ m, conversationId, title }: { m: Message; conver
             <Pressable onPress={onValidate} accessibilityRole="button"
               style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10, paddingVertical: 11, backgroundColor: pressed ? c.accentText : c.accent })}>
               <Ionicons name="checkmark-circle" size={20} color="#fff" />
-              <Text style={{ color: '#fff', fontSize: fs(16), fontWeight: '800' }}>Valider ce corrigé</Text>
+              <Text style={{ color: '#fff', fontSize: fs(16), fontWeight: '800' }}>{parts ? 'Valider cet exercice' : 'Valider ce corrigé'}</Text>
             </Pressable>
           )}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -117,8 +138,15 @@ export function MessageBubble({ m, conversationId, title }: { m: Message; conver
               setTimeout(() => setCopied(false), 1500);
             }} />
             <Action icon="pencil-outline" label="Modifier" onPress={() => router.push({ pathname: '/modifier', params: { conversationId, messageId: m.id } })} />
-            <Action icon="share-outline" label="Exporter en PDF" onPress={() =>
-              exportCorrectionPdf(title, m.text, m.createdAt, m.validatedBy ? { by: m.validatedBy, at: m.validatedAt! } : undefined).catch((e) => Alert.alert('Export impossible', String(e?.message ?? e)))} />
+            {parts ? (
+              <>
+                <Action icon="document-text-outline" label="Énoncé (élèves)" onPress={() => share(exportEnoncePdf(title, parts.enonce, stamp))} />
+                <Action icon="school-outline" label="Corrigé (professeur)" onPress={() => share(exportCorrectionPdf(`${title} – Corrigé`, parts.corrige, m.createdAt, stamp))} />
+                {!busy && <Action icon="shuffle" label="Autre version" onPress={() => void ask(conversationId, { text: 'Autre version', fresh: true })} />}
+              </>
+            ) : (
+              <Action icon="share-outline" label="Exporter en PDF" onPress={() => share(exportCorrectionPdf(title, m.text, m.createdAt, stamp))} />
+            )}
           </View>
           <Text style={{ color: c.muted, fontSize: fs(12), textAlign: 'right' }}>{m.edited ? 'modifié · ' : ''}{timeLabel(m.createdAt)}</Text>
         </>

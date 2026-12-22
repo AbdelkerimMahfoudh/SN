@@ -3,14 +3,13 @@ import { FlatList, Pressable, Text, View } from 'react-native';
 import { useKeyboardHeight } from '@/lib/useKeyboardHeight';
 import { TAB_BAR_HEIGHT } from '@/lib/layout';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
+import { router } from 'expo-router';
 import { ScreenHeader, Sheet } from '@/components/ScreenHeader';
 import { useTheme } from '@/lib/theme';
 import { useConversations } from '@/lib/store/conversations';
 import { useDraft } from '@/lib/store/draft';
-import { correctionService } from '@/lib/correction';
+import { ask } from '@/lib/ask';
 import { dayLabel } from '@/lib/dates';
-import { newId } from '@/lib/id';
-import { uniqueAttachments } from '@/lib/files';
 import type { Message } from '@/lib/types';
 import { Composer } from '@/components/Composer';
 import { MessageBubble } from '@/components/MessageBubble';
@@ -23,7 +22,7 @@ function titleFrom(text: string, at: number) {
 
 export default function ChatScreen() {
   const { c, fs } = useTheme();
-  const { activeId, conversations, setActive, addMessage, updateMessage, setTitle } = useConversations();
+  const { activeId, conversations, setActive, create } = useConversations();
   const conv = activeId ? conversations[activeId] : undefined;
   const { attachments, clearAttachments } = useDraft();
   const [input, setInput] = useState('');
@@ -42,29 +41,11 @@ export default function ChatScreen() {
   const send = async () => {
     const text = input.trim();
     if (!text && attachments.length === 0) return;
-    const now = Date.now();
-    const history = (conv?.messages ?? []).filter((m) => m.status !== 'en_attente' && m.status !== 'erreur').map((m) => ({ role: m.role, text: m.text }));
-    const teacher: Message = { id: newId(), role: 'enseignant', text, attachments, createdAt: now };
-    const cid = addMessage(activeId, teacher, titleFrom(text, now));
+    const cid = activeId && conv ? activeId : create(titleFrom(text, Date.now()));
     setActive(cid);
     setInput('');
     clearAttachments();
-
-    const pending: Message = { id: newId(), role: 'correction', text: '', attachments: [], createdAt: Date.now(), status: 'en_attente' };
-    addMessage(cid, pending);
-    try {
-      // The model keeps no memory between requests: resend every page of this conversation, not only the new ones.
-      const earlier = (conv?.messages ?? []).flatMap((m) => m.attachments);
-      const all = await uniqueAttachments([...earlier, ...teacher.attachments]);
-      const res = await correctionService.requestCorrection({ conversationId: cid, prompt: text, attachments: all, history });
-      updateMessage(cid, pending.id, { text: res.text, status: 'ok', isMock: res.isMock, createdAt: Date.now() });
-      if (res.title && history.length === 0) setTitle(cid, res.title);
-    } catch (e) {
-      // Keep the reason: the bubble shows it so a teacher (and we) can tell a network problem from a refusal.
-      const reason = e instanceof Error ? e.message : String(e);
-      console.warn('[SN] correction failed:', reason);
-      updateMessage(cid, pending.id, { status: 'erreur', text: reason });
-    }
+    await ask(cid, { text, attachments });
   };
 
   return (
@@ -90,7 +71,7 @@ export default function ChatScreen() {
               keyboardShouldPersistTaps="handled"
               onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
               keyboardDismissMode="interactive"
-              renderItem={({ item }) => <MessageBubble m={item} conversationId={conv.id} title={conv.title} />}
+              renderItem={({ item }) => <MessageBubble m={item} conversationId={conv.id} title={conv.title} exercise={!!conv.exercise} busy={busy} />}
             />
           ) : (
             <View style={{ flex: 1, padding: 18, paddingTop: 64 }}>
@@ -100,6 +81,15 @@ export default function ChatScreen() {
                   <Text style={{ color: c.text, fontSize: fs(20), fontWeight: '800', lineHeight: fs(26) }}>Quel exercice souhaitez-vous corriger ?</Text>
                 </View>
               </View>
+              <Pressable onPress={() => router.push('/exercice')} accessibilityRole="button"
+                style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 28, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: c.accentBorder, backgroundColor: pressed ? c.accentSoft : c.surface })}>
+                <Ionicons name="create-outline" size={26} color={c.accentText} />
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: c.text, fontSize: fs(17), fontWeight: '700' }}>Créer un exercice</Text>
+                  <Text style={{ color: c.muted, fontSize: fs(14), marginTop: 2 }}>Énoncé, corrigé et barème sur les parties de votre choix</Text>
+                </View>
+                <Ionicons name="chevron-forward" size={20} color={c.muted} />
+              </Pressable>
             </View>
           )}
           <Composer value={input} onChange={setInput} onSend={send} busy={busy} onFocusChange={setComposerFocused} />

@@ -62,6 +62,9 @@ function wait(ms: number, signal?: AbortSignal) {
 }
 
 export const mockCorrectionService: CorrectionService = {
+  async getCatalogue() {
+    throw new Error('La création d’exercices nécessite le serveur SN.');
+  },
   async requestCorrection(req: CorrectionRequest, signal?: AbortSignal): Promise<CorrectionResult> {
     await wait(1200 + Math.random() * 800, signal);
     const pages = req.attachments.length;
