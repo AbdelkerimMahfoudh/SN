@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1A2C55"/>
+      <stop offset="1" stop-color="#0D1833"/>
+    </linearGradient>
+    <linearGradient id="leaf" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#2FAE78"/>
+      <stop offset="1" stop-color="#5FD9A4"/>
+    </linearGradient>
+  </defs>
+  <!-- Full-bleed square: iOS applies the rounded mask itself -->
+  <rect width="1024" height="1024" fill="url(#bg)"/>
+  <!-- Stem -->
+  <path d="M318 742 L236 824" stroke="#2FAE78" stroke-width="40" stroke-linecap="round"/>
+  <!-- Leaf -->
+  <path d="M318 742 C 286 470, 468 248, 790 226 C 812 548, 610 760, 318 742 Z" fill="url(#leaf)"/>
+  <!-- Vein drawn as a correction check mark -->
+  <path d="M418 516 L506 604 L676 408" fill="none" stroke="#12203F" stroke-width="54" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

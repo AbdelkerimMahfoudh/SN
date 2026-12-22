@@ -1,0 +1,84 @@
+import { create } from 'zustand';
+import { persist } from 'zustand/middleware';
+import { appStorage } from './storage';
+import type { Conversation, Message } from '../types';
+import { newId } from '../id';
+import { deleteAllAttachments } from '../files';
+
+interface ConversationsState {
+  conversations: Record<string, Conversation>;
+  /** Conversation shown in the Chat tab; null = new, empty exercise. */
+  activeId: string | null;
+  setActive: (id: string | null) => void;
+  /** Creates a conversation if needed and appends the message. Returns the conversation id. */
+  addMessage: (conversationId: string | null, message: Message, title?: string) => string;
+  updateMessage: (conversationId: string, messageId: string, patch: Partial<Message>) => void;
+  setTitle: (conversationId: string, title: string) => void;
+  clearAll: () => Promise<void>;
+}
+
+export const useConversations = create<ConversationsState>()(
+  persist(
+    (set, get) => ({
+      conversations: {},
+      activeId: null,
+      setActive: (activeId) => set({ activeId }),
+      addMessage: (conversationId, message, title) => {
+        const id = conversationId ?? newId();
+        set((s) => {
+          const existing = s.conversations[id];
+          const conv: Conversation = existing
+            ? { ...existing, messages: [...existing.messages, message], updatedAt: message.createdAt }
+            : { id, title: title ?? 'Nouvel exercice', createdAt: message.createdAt, updatedAt: message.createdAt, messages: [message] };
+          return { conversations: { ...s.conversations, [id]: conv }, activeId: s.activeId ?? id };
+        });
+        return id;
+      },
+      updateMessage: (conversationId, messageId, patch) =>
+        set((s) => {
+          const conv = s.conversations[conversationId];
+          if (!conv) return s;
+          return {
+            conversations: {
+              ...s.conversations,
+              [conversationId]: {
+                ...conv,
+                updatedAt: Date.now(),
+                messages: conv.messages.map((m) => (m.id === messageId ? { ...m, ...patch } : m)),
+              },
+            },
+          };
+        }),
+      setTitle: (conversationId, title) =>
+        set((s) => {
+          const conv = s.conversations[conversationId];
+          return conv ? { conversations: { ...s.conversations, [conversationId]: { ...conv, title } } } : s;
+        }),
+      clearAll: async () => {
+        set({ conversations: {}, activeId: null });
+        await deleteAllAttachments();
+      },
+    }),
+    {
+      name: 'sn-conversations',
+      storage: appStorage,
+      version: 1,
+      // Pending requests cannot survive a restart: mark them as failed.
+      onRehydrateStorage: () => (state) => {
+        if (!state) return;
+        for (const conv of Object.values(state.conversations)) {
+          for (const m of conv.messages) if (m.status === 'en_attente') m.status = 'erreur';
+        }
+      },
+    },
+  ),
+);
+
+export function conversationPreview(conv: Conversation): string {
+  const last = [...conv.messages].reverse().find((m) => m.text.trim().length > 0);
+  if (!last) {
+    const n = conv.messages.reduce((acc, m) => acc + m.attachments.length, 0);
+    return n > 0 ? `${n} pièce${n > 1 ? 's' : ''} jointe${n > 1 ? 's' : ''}` : '';
+  }
+  return last.text.replace(/[#*_>`-]/g, '').replace(/\s+/g, ' ').trim().slice(0, 120);
+}

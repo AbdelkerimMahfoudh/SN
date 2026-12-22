@@ -1,0 +1,64 @@
+# SN backend on the shared Hetzner host: its own compose project ("sn"), network, volume, env file and logs.
+# It shares nothing with Dukan (erp-production): no network, no volume, no secret, no port 80/443.
+# Public HTTPS (sn.tsxmr.com) comes through the Cloudflare Tunnel below: an outbound connection, no open port.
+# Secrets are files under /srv/sn/secrets written by set-secret.sh, mounted read-only, never in the environment.
+# Run only through deploy/deploy.sh, which passes the project name and the env file and checks for collisions.
+name: sn
+
+services:
+  api:
+    image: ${SN_IMAGE:?deploy.sh sets SN_IMAGE}
+    build:
+      context: ..
+    restart: unless-stopped
+    env_file:
+      - ${SN_ENV_FILE:?deploy.sh sets SN_ENV_FILE}
+    environment:
+      NODE_ENV: production
+      PORT: '8080'
+      SN_BUDGET_FILE: /data/budget.json
+      SN_USAGE_FILE: /data/usage.jsonl
+      OPENAI_API_KEY_FILE: /run/secrets/openai_api_key
+      ANTHROPIC_API_KEY_FILE: /run/secrets/anthropic_api_key
+    # Loopback only: nothing outside this host reaches it directly.
+    ports:
+      - '127.0.0.1:${SN_HOST_PORT:?deploy.sh sets SN_HOST_PORT}:8080'
+    volumes:
+      - data:/data
+      # The whole folder, so a key added later (set-secret.sh) needs no compose change. Files are mode 400 per owner:
+      # the api (uid 1000) can read the provider keys, not the tunnel token (uid 65532).
+      - /srv/sn/secrets:/run/secrets:ro
+    read_only: true
+    tmpfs: ['/tmp:size=64m']
+    networks: [sn]
+    mem_limit: 384m
+    cpus: 0.5
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
+  tunnel:
+    # Pinned by digest (cloudflared 2026.12.2). Forwards https://sn.tsxmr.com to http://api:8080 (route set in Cloudflare).
+    image: cloudflare/cloudflared@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4
+    restart: unless-stopped
+    command: ['tunnel', '--no-autoupdate', 'run', '--token-file', '/run/secrets/tunnel_token']
+    volumes:
+      - /srv/sn/secrets/tunnel_token:/run/secrets/tunnel_token:ro
+    depends_on: [api]
+    networks: [sn]
+    read_only: true
+    mem_limit: 128m
+    cpus: 0.25
+    security_opt: ['no-new-privileges:true']
+    cap_drop: [ALL]
+    logging:
+      driver: json-file
+      options: { max-size: '10m', max-file: '3' }
+
+networks:
+  sn: {}
+
+volumes:
+  data:

@@ -1,0 +1,65 @@
+{
+  "expo": {
+    "name": "SN",
+    "slug": "sn",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "sn",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "bundleIdentifier": "mr.tsxmr.sn",
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "NSCameraUsageDescription": "SN utilise l'appareil photo pour numériser les copies et les énoncés d'exercices.",
+        "CFBundleDevelopmentRegion": "fr"
+      }
+    },
+    "plugins": [
+      [
+        "expo-router",
+        {
+          "asyncRoutes": false
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "SN utilise l'appareil photo pour numériser les copies et les énoncés d'exercices.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "SN ouvre vos photos uniquement lorsque vous choisissez d'en joindre une à un exercice.",
+          "cameraPermission": "SN utilise l'appareil photo pour numériser les copies et les énoncés d'exercices.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-sharing",
+      "expo-status-bar"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    },
+    "owner": "salah_ndb",
+    "extra": {
+      "router": {
+        "asyncRoutes": false
+      },
+      "eas": {
+        "projectId": "8e40b52b-dcc6-439e-86b5-e1d3396e598d"
+      }
+    },
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#12203F"
+    }
+  }
+}

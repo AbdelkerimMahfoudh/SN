@@ -1,0 +1,83 @@
+import type { CorrectionRequest, CorrectionResult, CorrectionService } from './types';
+import { File } from 'expo-file-system';
+import { getDeviceId } from '../device';
+
+/** Upload limit: sending the pages, before the server hands back a ticket. */
+const UPLOAD_TIMEOUT_MS = 120_000;
+/** The server gives the model 5 minutes; a little margin for the last check. */
+const TOTAL_WAIT_MS = 330_000;
+const POLL_EVERY_MS = 3_000;
+
+type Body = { job?: string; pending?: boolean; text?: string; title?: string; isMock?: boolean; error?: string };
+
+const sleep = (ms: number, signal?: AbortSignal) =>
+  new Promise<void>((ok, ko) => {
+    const t = setTimeout(ok, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(t); ko(new Error('Demande annulée.')); });
+  });
+
+/**
+ * Talks only to the SN backend. The backend owns the provider keys and the model choice.
+ * `appKey` is a light shared key that deters casual use of the endpoint; it is NOT a secret
+ * (anything in the app binary can be extracted), so the backend also rate-limits per device.
+ *
+ * A long exam takes minutes, so the app sends the pages, gets a ticket at once, then asks every few seconds
+ * whether the correction is ready. No connection stays open for minutes (those get cut by networks and proxies).
+ */
+export function createHttpCorrectionService(baseUrl: string, appKey: string): CorrectionService {
+  return {
+    async requestCorrection(req: CorrectionRequest, signal?: AbortSignal): Promise<CorrectionResult> {
+      const form = new FormData();
+      form.append('payload', JSON.stringify({ conversationId: req.conversationId, prompt: req.prompt, history: req.history }));
+      for (const a of req.attachments) {
+        // Expo's fetch reads the file itself from an expo-file-system File (React Native's { uri, name, type }
+        // descriptor is not supported there). The server identifies the type from the content, not the name.
+        const file = new File(a.uri);
+        if (!file.exists) throw new Error(`Pièce jointe introuvable sur le téléphone (${a.name}).`);
+        form.append('files', file as unknown as Blob, a.name);
+      }
+      const headers = { 'x-sn-app-key': appKey, 'x-sn-device': await getDeviceId(), accept: 'application/json' };
+      const started = Date.now();
+
+      // 1. Send the pages, get a ticket.
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), UPLOAD_TIMEOUT_MS);
+      signal?.addEventListener('abort', () => ctrl.abort());
+      let first: Body;
+      let status: number;
+      try {
+        const res = await fetch(`${baseUrl}/v1/corrections`, { method: 'POST', body: form, signal: ctrl.signal, headers: { ...headers, 'x-sn-async': '1' } });
+        status = res.status;
+        first = (await res.json().catch(() => ({}))) as Body;
+      } catch (e) {
+        if (ctrl.signal.aborted) throw new Error('L’envoi des pages a pris trop de temps. Vérifiez la connexion.');
+        throw new Error(`Connexion impossible au serveur SN (${e instanceof Error ? e.message : String(e)}).`);
+      } finally {
+        clearTimeout(timer);
+      }
+      if (first.text) return { text: first.text, title: first.title, isMock: first.isMock ?? false };
+      if (!first.job) throw new Error(first.error ?? `Erreur serveur (${status})`);
+
+      // 2. Ask until the correction is ready. A failed check (network blip) is simply retried.
+      let misses = 0;
+      while (Date.now() - started < TOTAL_WAIT_MS) {
+        await sleep(POLL_EVERY_MS, signal);
+        let res: Response;
+        let data: Body;
+        try {
+          res = await fetch(`${baseUrl}/v1/corrections/${first.job}`, { headers, signal });
+          data = (await res.json()) as Body;
+        } catch {
+          if (signal?.aborted) throw new Error('Demande annulée.');
+          if (++misses >= 10) throw new Error('Connexion au serveur SN perdue pendant la correction.');
+          continue;
+        }
+        misses = 0;
+        if (data.pending) continue;
+        if (res.ok && data.text) return { text: data.text, title: data.title, isMock: data.isMock ?? false };
+        throw new Error(data.error ?? `Erreur serveur (${res.status})`);
+      }
+      throw new Error('Le serveur a mis trop de temps à répondre.');
+    },
+  };
+}
