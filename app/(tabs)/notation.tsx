@@ -47,7 +47,7 @@ export default function NotationScreen() {
               <View style={{ flex: 1, paddingVertical: 14 }}>
                 <Text numberOfLines={2} style={{ color: c.text, fontSize: fs(16), fontWeight: '700' }}>{d.titre || 'Nouveau devoir'}</Text>
                 <Text style={{ color: c.muted, fontSize: fs(13), marginTop: 3 }}>{summary(d)}</Text>
-                <Text style={{ color: c.muted, fontSize: fs(12), marginTop: 2 }}>Créé le {dayLabel(d.createdAt)}</Text>
+                <Text style={{ color: c.muted, fontSize: fs(12), marginTop: 2 }}>Créé {dayLabel(d.createdAt).replace(/^(?=\d)/, 'le ').replace(/^[AH]/, (x) => x.toLowerCase())}</Text>
               </View>
               <Pressable onPress={() => confirmDelete(d)} hitSlop={6} accessibilityRole="button" accessibilityLabel={`Supprimer ${d.titre || 'ce devoir'}`} style={{ padding: 14 }}>
                 <Ionicons name="trash-outline" size={20} color={c.muted} />
