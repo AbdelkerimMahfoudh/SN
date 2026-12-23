@@ -44,6 +44,20 @@ export function buildInput(input: CorrectionInput, current: Part[]): OpenAI.Resp
   return items;
 }
 
+/** Reads a streamed answer to its end. A stream that stops without its closing event is an error, not a short answer. */
+export async function readOpenAIStream(events: AsyncIterable<OpenAI.Responses.ResponseStreamEvent>, onText?: (soFar: string) => void) {
+  let text = '';
+  for await (const e of events) {
+    if (e.type === 'response.output_text.delta') { text += e.delta; onText?.(text); }
+    else if (e.type === 'response.completed' || e.type === 'response.incomplete') return { text, response: e.response };
+    else if (e.type === 'response.failed') {
+      const u = e.response.usage;
+      throw Object.assign(new Error(e.response.error?.message ?? 'response failed'), { usage: u ? { model: e.response.model, inputTokens: u.input_tokens, outputTokens: u.output_tokens } : undefined });
+    } else if (e.type === 'error') throw new Error(e.message);
+  }
+  throw new Error('stream ended before the answer was complete');
+}
+
 export interface OpenAIOptions {
   model: string;
   effort: 'low' | 'medium' | 'high';
@@ -56,31 +70,33 @@ export function createOpenAIProvider(opts: OpenAIOptions): CorrectionProvider {
   return {
     id: `openai:${opts.model}`,
     isMock: false,
-    async correct(input, signal) {
+    async correct(input, signal, onText) {
       const parts: Part[] = [];
-      for (const f of input.files) parts.push(...(await toParts(f)));
+      for (const f of input.files) parts.push(...(f.label ? [{ type: 'input_text' as const, text: f.label }] : []), ...(await toParts(f)));
       const text = input.prompt.trim()
         || (input.files.length ? 'Corrige toute l’épreuve figurant dans les pièces jointes : chaque partie et chaque exercice.' : '');
       parts.push({ type: 'input_text', text });
 
-      const res = await client.responses.create(
+      const stream = await client.responses.create(
         {
           model: opts.model,
           instructions: input.system,
           input: buildInput(input, parts),
-          max_output_tokens: MAX_OUTPUT_TOKENS,
+          max_output_tokens: input.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
           reasoning: { effort: opts.effort },
           // Nothing kept on OpenAI's side beyond what the API requires.
           store: false,
+          stream: true,
         },
         { signal },
       );
+      const { text: written, response: res } = await readOpenAIStream(stream, onText);
 
       const usage = res.usage
         ? { model: opts.model, inputTokens: res.usage.input_tokens, outputTokens: res.usage.output_tokens }
         : undefined;
       if (res.incomplete_details?.reason === 'content_filter') throw Object.assign(new Error('refusal'), { usage });
-      const answer = (res.output_text ?? '').trim();
+      const answer = written.trim();
       if (!answer) throw Object.assign(new Error(`empty answer (status=${res.status})`), { usage });
       const truncated = res.incomplete_details?.reason === 'max_output_tokens' ? '\n\n> Correction tronquée : demandez la suite.' : '';
       return { text: answer + truncated, usage };

@@ -23,6 +23,8 @@ export interface Message {
   status?: 'en_attente' | 'ok' | 'erreur';
   /** True while the correction comes from the mock service. */
   isMock?: boolean;
+  /** Server ticket of an answer still being made: lets the app collect it after a restart. */
+  job?: string;
   /** True once the teacher has edited the proposed correction. */
   edited?: boolean;
   /** Teacher who validated this correction; cleared when the text is edited again. */

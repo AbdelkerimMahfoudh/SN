@@ -1,5 +1,5 @@
-import { Image, Pressable, ScrollView, useWindowDimensions } from 'react-native';
-import { Stack, useLocalSearchParams } from 'expo-router';
+import { Image, Pressable, ScrollView, Text, useWindowDimensions } from 'react-native';
+import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { WebView } from 'react-native-webview';
 import { Ionicons } from '@expo/vector-icons';
 import * as Sharing from 'expo-sharing';
@@ -18,6 +18,12 @@ export default function Viewer() {
     <>
       <Stack.Screen options={{
         title: name || (kind === 'pdf' ? 'PDF' : 'Image'),
+        // A full-screen modal has no back button of its own.
+        headerLeft: () => (
+          <Pressable onPress={() => router.back()} hitSlop={12} accessibilityRole="button">
+            <Text style={{ color: c.headerText, fontSize: 17 }}>Fermer</Text>
+          </Pressable>
+        ),
         headerRight: () => (
           <Pressable onPress={share} hitSlop={10} accessibilityLabel="Partager">
             <Ionicons name="share-outline" size={22} color={c.headerText} />

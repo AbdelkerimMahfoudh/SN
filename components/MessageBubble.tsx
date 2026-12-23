@@ -1,11 +1,11 @@
 import { useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, Text, View } from 'react-native';
+import { Alert, Pressable, Text, View } from 'react-native';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import { useTheme } from '@/lib/theme';
 import { ask } from '@/lib/ask';
-import { splitExercise } from '@/lib/exercise';
+import { examProblem, splitExercise, type Mode } from '@/lib/exercise';
 import { exportCorrectionPdf, exportEnoncePdf } from '@/lib/pdf';
 import { dayLabel, timeLabel } from '@/lib/dates';
 import { useConversations } from '@/lib/store/conversations';
@@ -14,8 +14,9 @@ import { countUncertain } from '@/lib/validation';
 import type { Message } from '@/lib/types';
 import { AttachmentThumb } from './AttachmentThumb';
 import { CorrectionText } from './CorrectionText';
+import { LiveAnswer } from './LiveAnswer';
 
-export function MessageBubble({ m, conversationId, title, exercise = false, busy = false }: { m: Message; conversationId: string; title: string; /** The conversation creates an exercise. */ exercise?: boolean; busy?: boolean }) {
+export function MessageBubble({ m, conversationId, title, exercise = false, mode = 'exercice', busy = false, hasFiles = false }: { m: Message; conversationId: string; title: string; /** The conversation creates an exercise. */ exercise?: boolean; /** What it creates. */ mode?: Mode; busy?: boolean; /** The conversation has pages to read. */ hasFiles?: boolean }) {
   const { c, fs } = useTheme();
   const [copied, setCopied] = useState(false);
   const updateMessage = useConversations((s) => s.updateMessage);
@@ -51,10 +52,12 @@ export function MessageBubble({ m, conversationId, title, exercise = false, busy
   const validated = !!m.validatedBy;
   // In an exercise conversation, an answer is either a whole exercise or a plain reply to a question.
   const parts = exercise && m.status === 'ok' ? splitExercise(m.text) : null;
-  const heading = exercise && !parts ? (m.status === 'ok' ? 'Réponse' : 'Exercice') : `${parts ? 'Exercice' : 'Corrigé'} ${validated ? 'validé' : 'proposé'}`;
+  const made = { exercice: { nom: 'Exercice', ce: 'cet exercice', le: 'L’exercice', e: '' }, serie: { nom: 'Série', ce: 'cette série', le: 'La série', e: 'e' }, examen: { nom: 'Sujet', ce: 'ce sujet', le: 'Le sujet', e: '' } }[mode];
+  const heading = exercise && !parts ? (m.status === 'ok' ? 'Réponse' : made.nom) : parts ? `${made.nom} ${validated ? 'validé' : 'proposé'}${made.e}` : `Corrigé ${validated ? 'validé' : 'proposé'}`;
   const stamp = m.validatedBy ? { by: m.validatedBy, at: m.validatedAt! } : undefined;
   const share = (p: Promise<void>) => void p.catch((e) => Alert.alert('Export impossible', String(e?.message ?? e)));
 
+  const spec = () => useConversations.getState().conversations[conversationId]?.exercise;
   const validate = (name: string) => updateMessage(conversationId, m.id, { validatedBy: name, validatedAt: Date.now() });
   const askName = (then: (n: string) => void) =>
     Alert.prompt('Votre nom', 'Il sera affiché sur les corrigés que vous validez. Modifiable dans Réglages.', [
@@ -62,9 +65,11 @@ export function MessageBubble({ m, conversationId, title, exercise = false, busy
       { text: 'Continuer', onPress: (v?: string) => { const n = (v ?? '').trim(); if (n) { setTeacherName(n); then(n); } } },
     ], 'plain-text');
   const onValidate = () => {
+    const wrong = mode === 'examen' ? examProblem(m.text) : '';
+    if (wrong) return Alert.alert('Le sujet doit être sur 20', `${wrong} Modifiez le barème, ou demandez la correction dans le chat, avant de valider.`);
     const go = (name: string) => {
       if (parts) {
-        return Alert.alert('Valider cet exercice ?', `Avez-vous relu l’énoncé, les documents et le corrigé${m.notice ? ', en particulier les points signalés par le contrôle automatique' : ''} ?`, [
+        return Alert.alert(`Valider ${made.ce} ?`, `Avez-vous relu l’énoncé, les documents et le corrigé${m.notice ? ', en particulier les points signalés par le contrôle automatique' : ''} ?`, [
           { text: 'Pas encore', style: 'cancel' },
           { text: 'Oui, valider', onPress: () => validate(name) },
         ]);
@@ -79,7 +84,7 @@ export function MessageBubble({ m, conversationId, title, exercise = false, busy
     if (teacherName) go(teacherName); else askName(go);
   };
   const onUnvalidate = () =>
-    Alert.alert('Retirer la validation ?', `${parts ? 'L’exercice' : 'Le corrigé'} redeviendra une proposition à vérifier.`, [
+    Alert.alert('Retirer la validation ?', `${parts ? made.le : 'Le corrigé'} redeviendra une proposition à vérifier.`, [
       { text: 'Annuler', style: 'cancel' },
       { text: 'Retirer', style: 'destructive', onPress: () => updateMessage(conversationId, m.id, { validatedBy: undefined, validatedAt: undefined }) },
     ]);
@@ -96,15 +101,12 @@ export function MessageBubble({ m, conversationId, title, exercise = false, busy
         )}
       </View>
       {m.status === 'en_attente' ? (
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 }}>
-          <ActivityIndicator color={c.accent} />
-          <Text style={{ color: c.muted, fontSize: fs(15) }}>{exercise ? 'Rédaction et contrôle en cours (1 à 4 minutes)…' : 'Correction en cours…'}</Text>
-        </View>
+        <LiveAnswer id={m.id} exercise={exercise} hasFiles={hasFiles} />
       ) : m.status === 'erreur' ? (
         <View style={{ gap: 4 }}>
           <Text style={{ color: c.danger, fontSize: fs(15) }}>{exercise ? 'La demande n’a pas abouti.' : 'La correction n’a pas pu être générée. Renvoyez votre message.'}</Text>
           {!!m.text && <Text style={{ color: c.muted, fontSize: fs(13) }}>Détail : {m.text}</Text>}
-          {exercise && !busy && <View style={{ flexDirection: 'row', marginTop: 6 }}><Action icon="refresh" label="Créer un nouvel exercice" onPress={() => void ask(conversationId, { text: 'Nouvel essai', fresh: true })} /></View>}
+          {exercise && !busy && <View style={{ flexDirection: 'row', marginTop: 6 }}><Action icon="refresh" label="Réessayer" onPress={() => void ask(conversationId, { text: 'Nouvel essai', fresh: true })} /></View>}
         </View>
       ) : (
         <>
@@ -128,7 +130,7 @@ export function MessageBubble({ m, conversationId, title, exercise = false, busy
             <Pressable onPress={onValidate} accessibilityRole="button"
               style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, borderRadius: 10, paddingVertical: 11, backgroundColor: pressed ? c.accentText : c.accent })}>
               <Ionicons name="checkmark-circle" size={20} color="#fff" />
-              <Text style={{ color: '#fff', fontSize: fs(16), fontWeight: '800' }}>{parts ? 'Valider cet exercice' : 'Valider ce corrigé'}</Text>
+              <Text style={{ color: '#fff', fontSize: fs(16), fontWeight: '800' }}>{parts ? `Valider ${made.ce}` : 'Valider ce corrigé'}</Text>
             </Pressable>
           )}
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
@@ -140,8 +142,8 @@ export function MessageBubble({ m, conversationId, title, exercise = false, busy
             <Action icon="pencil-outline" label="Modifier" onPress={() => router.push({ pathname: '/modifier', params: { conversationId, messageId: m.id } })} />
             {parts ? (
               <>
-                <Action icon="document-text-outline" label="Énoncé (élèves)" onPress={() => share(exportEnoncePdf(title, parts.enonce, stamp))} />
-                <Action icon="school-outline" label="Corrigé (professeur)" onPress={() => share(exportCorrectionPdf(`${title} – Corrigé`, parts.corrige, m.createdAt, stamp))} />
+                <Action icon="document-text-outline" label="Énoncé (élèves)" onPress={() => share(exportEnoncePdf(title, parts.enonce, stamp, spec()))} />
+                <Action icon="school-outline" label="Corrigé (professeur)" onPress={() => share(exportCorrectionPdf(title, parts.corrige, m.createdAt, stamp, spec()))} />
                 {!busy && <Action icon="shuffle" label="Autre version" onPress={() => void ask(conversationId, { text: 'Autre version', fresh: true })} />}
               </>
             ) : (

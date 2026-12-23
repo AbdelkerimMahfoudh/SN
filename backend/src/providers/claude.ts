@@ -54,9 +54,9 @@ export function createClaudeProvider(opts: ClaudeOptions): CorrectionProvider {
   return {
     id: `claude:${opts.model}`,
     isMock: false,
-    async correct(input, signal) {
+    async correct(input, signal, onText) {
       const blocks: ContentBlock[] = [];
-      for (const f of input.files) blocks.push(...(await toBlocks(f)));
+      for (const f of input.files) blocks.push(...(f.label ? [{ type: 'text' as const, text: f.label }] : []), ...(await toBlocks(f)));
       const text = input.prompt.trim()
         || (input.files.length ? 'Corrige toute l’épreuve figurant dans les pièces jointes : chaque partie et chaque exercice.' : '');
       blocks.push({ type: 'text', text });
@@ -64,7 +64,7 @@ export function createClaudeProvider(opts: ClaudeOptions): CorrectionProvider {
       const stream = client.beta.messages.stream(
         {
           model: opts.model,
-          max_tokens: MAX_OUTPUT_TOKENS,
+          max_tokens: input.maxOutputTokens ?? MAX_OUTPUT_TOKENS,
           system: input.system,
           output_config: { effort: opts.effort },
           // If the model declines for a safety reason, the API retries on a suitable fallback model.
@@ -74,6 +74,7 @@ export function createClaudeProvider(opts: ClaudeOptions): CorrectionProvider {
         },
         { signal },
       );
+      if (onText) { let soFar = ''; stream.on('text', (delta) => { soFar += delta; onText(soFar); }); }
       const msg = await stream.finalMessage();
 
       if (msg.stop_reason === 'refusal') throw new Error('refusal');

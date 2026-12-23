@@ -29,6 +29,7 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen name="index" options={tab('Chat', 'chatbubble-outline', 'chatbubble')} />
+      <Tabs.Screen name="notation" options={tab('Notation', 'school-outline', 'school')} />
       <Tabs.Screen name="historique" options={tab('Historique', 'time-outline', 'time')} />
       <Tabs.Screen name="reglages" options={tab('Réglages', 'settings-outline', 'settings')} />
     </Tabs>

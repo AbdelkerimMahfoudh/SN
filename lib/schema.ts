@@ -28,6 +28,12 @@ export function sanitizeSvg(raw: string): string | null {
     .replace(/\s(?:xlink:)?href\s*=\s*("(?!#)[^"]*"|'(?!#)[^']*')/gi, '');
 }
 
+/** Width in the drawing's own units, when it has a viewBox. */
+export function svgWidth(svg: string): number | undefined {
+  const vb = svg.match(/viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)/i);
+  return vb ? +vb[1] : undefined;
+}
+
 /** Width/height ratio from the viewBox (or width/height), for sizing. */
 export function svgAspect(svg: string): number {
   const vb = svg.match(/viewBox\s*=\s*["']\s*[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/i);

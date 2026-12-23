@@ -40,8 +40,32 @@
           "microphonePermission": false
         }
       ],
-      "expo-sharing",
-      "expo-status-bar"
+      "./plugins/withShareName",
+      [
+        "expo-sharing",
+        {
+          "ios": {
+            "enabled": true,
+            "extensionBundleIdentifier": "mr.tsxmr.sn.partage",
+            "appGroupId": "group.mr.tsxmr.sn",
+            "activationRule": {
+              "supportsFileWithMaxCount": 10,
+              "supportsImageWithMaxCount": 10
+            }
+          }
+        }
+      ],
+      "expo-status-bar",
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/splash.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#12203F"
+        }
+      ],
+      "expo-font"
     ],
     "experiments": {
       "typedRoutes": true
@@ -55,11 +79,6 @@
         "projectId": "8e40b52b-dcc6-439e-86b5-e1d3396e598d"
       }
     },
-    "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/icon.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#12203F"
-    }
+    "icon": "./assets/icon.png"
   }
 }

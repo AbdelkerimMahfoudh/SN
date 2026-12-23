@@ -16,8 +16,16 @@ export async function persistFile(uri: string, ext: string): Promise<string> {
   return dest;
 }
 
-export async function deleteAllAttachments() {
-  await FS.deleteAsync(DIR, { idempotent: true });
+export async function deleteFiles(list: { uri: string }[]) {
+  for (const { uri } of list) if (uri.startsWith(DIR)) await FS.deleteAsync(uri, { idempotent: true }).catch(() => {});
+}
+
+/** iOS may move the app's folder in an update: points saved attachments at today's one. */
+export function relocate(list: { uri: string }[]) {
+  for (const a of list) {
+    const at = a.uri.lastIndexOf('/pieces-jointes/');
+    if (at >= 0) a.uri = DIR + a.uri.slice(at + '/pieces-jointes/'.length);
+  }
 }
 
 /**

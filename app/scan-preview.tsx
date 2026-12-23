@@ -13,7 +13,7 @@ import type { Attachment } from '@/lib/types';
 export default function ScanPreviewScreen() {
   const { c, fs } = useTheme();
   const insets = useSafeAreaInsets();
-  const { scanPages: pages, setScanPages, addAttachments } = useDraft();
+  const { scanPages: pages, setScanPages, addAttachments, onPages } = useDraft();
   const [index, setIndex] = useState(0);
   const [cropping, setCropping] = useState(false);
   const [crop, setCrop] = useState<CropRect | null>(null);
@@ -58,7 +58,7 @@ export default function ScanPreviewScreen() {
   };
 
   const attach = () => {
-    addAttachments(pages.map((p, i) => ({ ...p, name: `page-${i + 1}.jpg` })));
+    (onPages ?? addAttachments)(pages.map((p, i) => ({ ...p, name: `page-${i + 1}.jpg` })));
     setScanPages([]);
     router.back();
   };
@@ -117,7 +117,7 @@ export default function ScanPreviewScreen() {
             </View>
             <Pressable onPress={attach} disabled={busy} style={{ height: 48, borderRadius: 12, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center' }}>
               <Text style={{ color: '#06291F', fontWeight: '700', fontSize: fs(16) }}>
-                Joindre {pages.length} page{pages.length > 1 ? 's' : ''} au message
+                {onPages ? 'Ajouter' : 'Joindre'} {pages.length} page{pages.length > 1 ? 's' : ''}{onPages ? '' : ' au message'}
               </Text>
             </Pressable>
           </>

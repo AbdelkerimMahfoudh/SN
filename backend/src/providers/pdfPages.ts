@@ -41,8 +41,9 @@ export async function pdfToTiles(file: InputFile): Promise<Tile[] | null> {
 
     const tiles: Tile[] = [];
     for (let p = 1; p <= pages; p++) {
+      // JPEG: five times faster to produce than PNG on the server's half CPU.
       // One page at a time to stdout: bounded memory, nothing left in /tmp.
-      const { stdout } = await run('pdftoppm', ['-f', String(p), '-l', String(p), '-r', String(RENDER_DPI), '-png', '-singlefile', pdf], {
+      const { stdout } = await run('pdftoppm', ['-f', String(p), '-l', String(p), '-r', String(RENDER_DPI), '-jpeg', '-jpegopt', 'quality=92', '-singlefile', pdf], {
         encoding: 'buffer',
         maxBuffer: 64 * 1024 * 1024,
         timeout: 30_000,

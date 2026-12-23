@@ -4,7 +4,7 @@ import { appStorage } from './storage';
 import type { Conversation, Message } from '../types';
 import type { ExerciseSpec } from '../exercise';
 import { newId } from '../id';
-import { deleteAllAttachments } from '../files';
+import { deleteFiles, relocate } from '../files';
 
 interface ConversationsState {
   conversations: Record<string, Conversation>;
@@ -70,19 +70,22 @@ export const useConversations = create<ConversationsState>()(
           return conv ? { conversations: { ...s.conversations, [conversationId]: { ...conv, title } } } : s;
         }),
       clearAll: async () => {
+        // Only the chat's own files: the pages of tests being marked stay.
+        const files = Object.values(get().conversations).flatMap((cv) => cv.messages.flatMap((m) => m.attachments));
         set({ conversations: {}, activeId: null });
-        await deleteAllAttachments();
+        await deleteFiles(files);
       },
     }),
     {
       name: 'sn-conversations',
       storage: appStorage,
       version: 1,
-      // Pending requests cannot survive a restart: mark them as failed.
+      // A pending request survives a restart only with its server ticket (see resumePending): the others failed.
       onRehydrateStorage: () => (state) => {
         if (!state) return;
         for (const conv of Object.values(state.conversations)) {
-          for (const m of conv.messages) if (m.status === 'en_attente') m.status = 'erreur';
+          relocate(conv.messages.flatMap((m) => m.attachments));
+          for (const m of conv.messages) if (m.status === 'en_attente' && !m.job) m.status = 'erreur';
         }
       },
     },

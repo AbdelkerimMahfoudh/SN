@@ -61,11 +61,20 @@ function wait(ms: number, signal?: AbortSignal) {
   });
 }
 
+const needsServer = async (): Promise<never> => { throw new Error('La notation des copies nécessite le serveur SN.'); };
+
 export const mockCorrectionService: CorrectionService = {
+  analyserDevoir: needsServer,
+  resumeAnalyse: needsServer,
+  noterCopie: needsServer,
+  resumeCopie: needsServer,
   async getCatalogue() {
     throw new Error('La création d’exercices nécessite le serveur SN.');
   },
-  async requestCorrection(req: CorrectionRequest, signal?: AbortSignal): Promise<CorrectionResult> {
+  async resume() {
+    throw new Error('Demande interrompue.');
+  },
+  async requestCorrection(req: CorrectionRequest, _onProgress?: unknown, signal?: AbortSignal): Promise<CorrectionResult> {
     await wait(1200 + Math.random() * 800, signal);
     const pages = req.attachments.length;
     const pagesNote = pages ? `\n\n_${pages} pièce${pages > 1 ? 's' : ''} jointe${pages > 1 ? 's' : ''} reçue${pages > 1 ? 's' : ''} (non analysée${pages > 1 ? 's' : ''} dans la maquette)._` : '';

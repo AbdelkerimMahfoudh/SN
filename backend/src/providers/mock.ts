@@ -15,9 +15,11 @@ _Exercice fictif du serveur de test._
 export const mockProvider: CorrectionProvider = {
   id: 'mock',
   isMock: true,
-  async correct(input) {
+  async correct(input, _signal, onText) {
     if (input.task === 'controle') return { text: '{"problemes":[]}' };
-    if (input.task === 'exercice') return { text: MOCK_EXERCISE };
+    if (input.task === 'analyse') return { text: JSON.stringify({ titre: 'Devoir fictif', alertes: [], questions: [{ partie: 'Exercice 1', numero: '1-', question: 'Q1', attendu: 'R1', points: 8 }, { partie: 'Exercice 2', numero: '1-', question: 'Q2', attendu: 'R2', points: 12 }] }) };
+    if (input.task === 'notation') return { text: JSON.stringify({ nom: 'Élève fictif', remarque: '', notes: [...input.prompt.matchAll(/"id": "([^"]+)"/g)].map((m) => ({ id: m[1], reponse: 'fictive', justification: 'fictive', points: 1 })) }) };
+    if (input.task === 'exercice') { onText?.(MOCK_EXERCISE); return { text: MOCK_EXERCISE }; }
     const pages = input.files.length;
     const pdfs = input.files.filter((f) => f.mime === 'application/pdf').length;
     const lines = [
@@ -29,6 +31,7 @@ export const mockProvider: CorrectionProvider = {
       `- Tours précédents dans la conversation : ${input.history.length}.`,
       '- Le modèle choisi rédigera ici la correction structurée et le barème.',
     ];
+    onText?.(lines.join('\n'));
     return { text: lines.join('\n'), title: input.history.length ? undefined : 'Exercice (serveur de test)' };
   },
 };

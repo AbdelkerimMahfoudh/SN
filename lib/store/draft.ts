@@ -9,6 +9,9 @@ interface DraftState {
   removeAttachment: (id: string) => void;
   clearAttachments: () => void;
   setScanPages: (p: Attachment[]) => void;
+  /** Receives the reviewed pages instead of the chat draft (a test, a correction, a student's paper). */
+  onPages: ((p: Attachment[]) => void) | null;
+  setOnPages: (f: DraftState['onPages']) => void;
 }
 
 export const useDraft = create<DraftState>()((set) => ({
@@ -18,4 +21,6 @@ export const useDraft = create<DraftState>()((set) => ({
   removeAttachment: (id) => set((s) => ({ attachments: s.attachments.filter((x) => x.id !== id) })),
   clearAttachments: () => set({ attachments: [] }),
   setScanPages: (scanPages) => set({ scanPages }),
+  onPages: null,
+  setOnPages: (onPages) => set({ onPages }),
 }));

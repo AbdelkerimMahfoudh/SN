@@ -1,4 +1,5 @@
 import type { Attachment, Message } from '../types';
+import type { Analyse, CopieNotee, Question } from '../notation/types';
 import type { Catalogue, ExerciseSpec } from '../exercise';
 
 export interface CorrectionRequest {
@@ -29,7 +30,16 @@ export interface CorrectionResult {
  * Real implementations must call OUR backend; provider API keys never ship in the app.
  */
 export interface CorrectionService {
-  requestCorrection(req: CorrectionRequest, signal?: AbortSignal): Promise<CorrectionResult>;
+  /** `onProgress` receives the text written so far while the model works. */
+  requestCorrection(req: CorrectionRequest, onProgress?: (p: { step?: string; text: string }) => void, signal?: AbortSignal, /** The server's ticket, to collect the answer later. */ onJob?: (job: string) => void): Promise<CorrectionResult>;
+  /** Waits for an answer whose ticket was kept. */
+  resume(job: string, onProgress?: (p: { step?: string; text: string }) => void): Promise<CorrectionResult>;
   /** Chapters and parts an exercise can be created from. */
   getCatalogue(): Promise<Catalogue>;
+  /** Marking: reads a test and the teacher's approved correction into a grid. */
+  analyserDevoir(sujet: Attachment[], corrige: Attachment[], onJob: (job: string) => void): Promise<Analyse>;
+  resumeAnalyse(job: string): Promise<Analyse>;
+  /** Marks one student's pages against that grid. */
+  noterCopie(questions: Question[], pages: Attachment[], onJob: (job: string) => void): Promise<CopieNotee>;
+  resumeCopie(job: string): Promise<CopieNotee>;
 }

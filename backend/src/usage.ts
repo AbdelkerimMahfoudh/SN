@@ -5,7 +5,7 @@ import { dirname } from 'node:path';
 export interface UsageRecord {
   ts: string;
   /** "app" for corrections, "exercice" for each call of an exercise creation, "compare" for the comparison tool. */
-  source: 'app' | 'compare' | 'exercice';
+  source: 'app' | 'compare' | 'exercice' | 'dessin' | 'notation';
   provider: string;
   model?: string;
   inTok?: number;

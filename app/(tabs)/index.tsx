@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { FlatList, Pressable, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { useKeyboardHeight } from '@/lib/useKeyboardHeight';
 import { TAB_BAR_HEIGHT } from '@/lib/layout';
 import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
@@ -34,6 +34,12 @@ export default function ChatScreen() {
   useEffect(() => {
     if (keyboard > 0 && composerFocused) setTimeout(() => listRef.current?.scrollToEnd({ animated: true }), 250);
   }, [keyboard, composerFocused]);
+  // Follow the answer while it is written, unless the teacher scrolls up to read; a new message follows again.
+  const follow = useRef(true);
+  const followed = useRef('');
+  const onScrollStop = ({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) => {
+    follow.current = e.contentOffset.y + e.layoutMeasurement.height >= e.contentSize.height - 60;
+  };
   const busy = !!conv?.messages.some((m) => m.status === 'en_attente');
 
   const startNew = () => { setActive(null); setInput(''); clearAttachments(); };
@@ -69,9 +75,16 @@ export default function ChatScreen() {
               keyExtractor={(m) => m.id}
               contentContainerStyle={{ padding: 14, gap: 14, paddingBottom: 20 }}
               keyboardShouldPersistTaps="handled"
-              onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
+              onContentSizeChange={() => {
+                const key = `${conv.id}:${conv.messages.length}`;
+                if (followed.current !== key) { followed.current = key; follow.current = true; }
+                if (follow.current) listRef.current?.scrollToEnd({ animated: !busy });
+              }}
+              onScrollBeginDrag={() => { follow.current = false; }}
+              onScrollEndDrag={onScrollStop}
+              onMomentumScrollEnd={onScrollStop}
               keyboardDismissMode="interactive"
-              renderItem={({ item }) => <MessageBubble m={item} conversationId={conv.id} title={conv.title} exercise={!!conv.exercise} busy={busy} />}
+              renderItem={({ item }) => <MessageBubble m={item} conversationId={conv.id} title={conv.title} exercise={!!conv.exercise} mode={conv.exercise?.mode} busy={busy} hasFiles={conv.messages.some((m) => m.attachments.length > 0)} />}
             />
           ) : (
             <View style={{ flex: 1, padding: 18, paddingTop: 64 }}>
@@ -85,7 +98,7 @@ export default function ChatScreen() {
                 style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 28, padding: 16, borderRadius: 14, borderWidth: 1, borderColor: c.accentBorder, backgroundColor: pressed ? c.accentSoft : c.surface })}>
                 <Ionicons name="create-outline" size={26} color={c.accentText} />
                 <View style={{ flex: 1 }}>
-                  <Text style={{ color: c.text, fontSize: fs(17), fontWeight: '700' }}>Créer un exercice</Text>
+                  <Text style={{ color: c.text, fontSize: fs(17), fontWeight: '700' }}>Créer un exercice, une série ou un examen</Text>
                   <Text style={{ color: c.muted, fontSize: fs(14), marginTop: 2 }}>Énoncé, corrigé et barème sur les parties de votre choix</Text>
                 </View>
                 <Ionicons name="chevron-forward" size={20} color={c.muted} />
